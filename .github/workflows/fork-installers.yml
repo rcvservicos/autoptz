@@ -4,16 +4,18 @@ name: Fork installers (Windows + Linux)
 # without the Apple signing secrets that release.yml requires.
 #
 # Runs on:
-#   - a push to the `fork/installers` branch,
+#   - a push to the `fork/installers` branch (installers become workflow artifacts),
 #   - a manual run (Actions -> "Fork installers" -> Run workflow),
-#   - a tag named `fork-v*` (e.g. `git tag fork-v2.2.0-pt1 && git push origin fork-v2.2.0-pt1`),
-#     which also publishes the installers as a GitHub pre-release on this fork.
-#
-# Without a tag the installers are available as workflow artifacts (Actions run page).
+#   - a tag `vX.Y.Z[.postN]` that matches autoptz.__version__
+#     (e.g. `git tag v2.2.0.post1 && git push origin v2.2.0.post1`), which publishes
+#     the installers + SHA256SUMS as a GitHub Release on this fork. The in-app updater
+#     (DEFAULT_REPO in autoptz/update/checker.py) reads those Releases, so the tag must
+#     parse as a PEP 440 version and be NEWER than the version the user has installed.
+#     A "-" in the tag (e.g. v2.3.0-rc1) marks a pre-release.
 on:
   push:
     branches: ["fork/installers"]
-    tags: ["fork-v*"]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -23,8 +25,29 @@ env:
   QT_QPA_PLATFORM: offscreen
 
 jobs:
+  guard:
+    name: Verify tag matches __version__
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match autoptz.__version__
+        shell: bash
+        run: |
+          ver="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' autoptz/__init__.py)"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+            echo "tag=v$tag  __version__=$ver"
+            if [ "$tag" != "$ver" ]; then
+              echo "::error::Tag v$tag does not match autoptz.__version__ ($ver). Bump autoptz/__init__.py before tagging."
+              exit 1
+            fi
+          else
+            echo "Not a tag run; __version__=$ver"
+          fi
+
   windows:
     name: Build Windows installer
+    needs: guard
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -48,6 +71,7 @@ jobs:
 
   linux:
     name: Build Linux AppImage
+    needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -75,9 +99,9 @@ jobs:
           compression-level: 0
 
   publish:
-    name: Publish pre-release (fork-v* tags only)
+    name: Publish GitHub Release (v* tags only)
     needs: [windows, linux]
-    if: startsWith(github.ref, 'refs/tags/fork-v')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -96,5 +120,5 @@ jobs:
             artifacts/**/*
             SHA256SUMS
           generate_release_notes: true
-          prerelease: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true

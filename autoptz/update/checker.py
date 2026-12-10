@@ -30,7 +30,7 @@ from packaging.version import InvalidVersion, Version
 
 log = logging.getLogger(__name__)
 
-DEFAULT_REPO = "AutoPTZ/autoptz"
+DEFAULT_REPO = "rcvservicos/autoptz"  # fork build: updates come from the fork's Releases
 _API_RELEASES = "https://api.github.com/repos/{repo}/releases?per_page=20"
 _TIMEOUT_S = 6.0
 _USER_AGENT = "AutoPTZ-Updater"
